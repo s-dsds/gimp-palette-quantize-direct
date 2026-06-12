@@ -1,0 +1,24 @@
+# CI for gimp-palette-quantize-direct (GIMP 3 plug-in, C / meson).
+# Single executable, hard-requires gimp-3.0 dev files -> Debian trixie.
+# (See the sibling gimp-palette-quantize repo for Windows/macOS job
+# templates; this fork is linux-focused.)
+
+stages:
+  - build
+
+build:linux:
+  stage: build
+  image: debian:trixie-slim
+  script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends
+        meson ninja-build gcc pkg-config
+        libglib2.0-dev libgegl-dev libgimp-3.0-dev ca-certificates
+    - meson setup build
+    - meson compile -C build
+    - test -f build/src/gimp-palette-quantize-direct
+  artifacts:
+    name: gimp-palette-quantize-direct-linux-$CI_COMMIT_SHORT_SHA
+    paths:
+      - build/src/gimp-palette-quantize-direct
+    expire_in: 3 months
