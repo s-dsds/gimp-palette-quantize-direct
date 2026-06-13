@@ -66,8 +66,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: out/*.zip, if-no-files-found: error }
 
+  flatpak:
+    # Built against GIMP's Flatpak runtime so it loads inside a Flatpak GIMP
+    # (the -linux zip targets native/host GIMP instead).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak + GIMP runtime & matching GNOME SDK
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak zip
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --if-not-exists --user flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user --noninteractive flathub org.gimp.GIMP
+          branch=$(flatpak info org.gimp.GIMP \
+            | sed -n 's@.*Sdk:[[:space:]]*org\.gnome\.Sdk/[^/]*/\([0-9]\+\).*@\1@p' | head -1)
+          flatpak install -y --user --noninteractive flathub "org.gnome.Sdk//$branch"
+      - name: Build inside the GIMP Flatpak SDK
+        run: |
+          flatpak run --devel --filesystem=host --share=network --command=bash org.gimp.GIMP -c \
+            "export PKG_CONFIG_PATH=/app/lib/pkgconfig:/app/lib/x86_64-linux-gnu/pkgconfig; cd '$PWD' && meson setup build && meson compile -C build"
+          test -f build/src/gimp-palette-quantize-direct
+      - name: Zip
+        run: |
+          mkdir -p out
+          zip -j "out/gimp-palette-quantize-direct-${GITHUB_REF_NAME}-linux-flatpak.zip" \
+            build/src/gimp-palette-quantize-direct
+      - uses: actions/upload-artifact@v4
+        with: { name: flatpak, path: out/*.zip, if-no-files-found: error }
+
   release:
-    needs: [linux, windows]
+    needs: [linux, windows, flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

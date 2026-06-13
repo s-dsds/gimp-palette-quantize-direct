@@ -59,3 +59,34 @@ jobs:
           name: gimp-palette-quantize-direct-windows
           path: build/src/gimp-palette-quantize-direct.exe
           if-no-files-found: error
+
+  flatpak:
+    # Builds against GIMP's Flatpak runtime so the plug-in loads inside a
+    # Flatpak GIMP. Mirrors build-install-flatpak.sh.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak + GIMP runtime & matching GNOME SDK
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak
+          # ubuntu 24.04 blocks the unprivileged user namespaces bubblewrap needs
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          flatpak remote-add --if-not-exists --user flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --user --noninteractive flathub org.gimp.GIMP
+          branch=$(flatpak info org.gimp.GIMP \
+            | sed -n 's@.*Sdk:[[:space:]]*org\.gnome\.Sdk/[^/]*/\([0-9]\+\).*@\1@p' | head -1)
+          echo "Matching GNOME SDK branch: $branch"
+          flatpak install -y --user --noninteractive flathub "org.gnome.Sdk//$branch"
+      - name: Build inside the GIMP Flatpak SDK
+        run: |
+          flatpak run --devel --filesystem=host --share=network --command=bash org.gimp.GIMP -c \
+            "export PKG_CONFIG_PATH=/app/lib/pkgconfig:/app/lib/x86_64-linux-gnu/pkgconfig; cd '$PWD' && meson setup build && meson compile -C build"
+          test -f build/src/gimp-palette-quantize-direct
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gimp-palette-quantize-direct-flatpak
+          path: build/src/gimp-palette-quantize-direct
+          if-no-files-found: error
