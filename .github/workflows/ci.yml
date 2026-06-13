@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# This fork is a GIMP plug-in only (it hard-requires gimp-3.0), so there is no
+# brew-buildable macOS target: GIMP ships on macOS as an app bundle with no dev
+# files. Linux + Windows cover the buildable platforms.
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain + GIMP/GEGL/babl dev files
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            meson ninja-build gcc pkg-config \
+            libglib2.0-dev libgegl-dev libgimp-3.0-dev gegl ca-certificates
+      - name: Build
+        run: |
+          meson setup build
+          meson compile -C build
+          test -f build/src/gimp-palette-quantize-direct
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gimp-palette-quantize-direct-linux
+          path: build/src/gimp-palette-quantize-direct
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-babl
+            mingw-w64-ucrt-x86_64-gegl
+            mingw-w64-ucrt-x86_64-gimp
+      - name: Build
+        run: |
+          meson setup build
+          meson compile -C build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gimp-palette-quantize-direct-windows
+          path: build/src/gimp-palette-quantize-direct.exe
+          if-no-files-found: error

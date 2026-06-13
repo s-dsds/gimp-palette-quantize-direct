@@ -1,0 +1,80 @@
+name: Release
+
+# Push a tag like v0.2.1 to build per-OS binaries and cut a release.
+# Linux + Windows only (the plug-in hard-requires GIMP dev files, unavailable
+# via Homebrew on macOS).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            meson ninja-build gcc pkg-config \
+            libglib2.0-dev libgegl-dev libgimp-3.0-dev gegl ca-certificates zip
+      - name: Build
+        run: |
+          meson setup build
+          meson compile -C build
+      - name: Zip
+        run: |
+          mkdir -p out
+          zip -j "out/gimp-palette-quantize-direct-${GITHUB_REF_NAME}-linux.zip" \
+            build/src/gimp-palette-quantize-direct
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: out/*.zip, if-no-files-found: error }
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-babl
+            mingw-w64-ucrt-x86_64-gegl
+            mingw-w64-ucrt-x86_64-gimp
+            zip
+      - name: Build
+        run: |
+          meson setup build
+          meson compile -C build
+      - name: Zip
+        run: |
+          mkdir -p out
+          zip -j "out/gimp-palette-quantize-direct-${GITHUB_REF_NAME}-windows.zip" \
+            build/src/gimp-palette-quantize-direct.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out/*.zip, if-no-files-found: error }
+
+  release:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true
+          fail_on_unmatched_files: true
